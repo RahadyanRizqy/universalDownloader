@@ -1,142 +1,204 @@
-# universalDownloader
+# Universal Downloader
 
-[![GitHub stars](https://img.shields.io/github/stars/milancodess/universalDownloader?style=social)](https://github.com/milancodess/universalDownloader/stargazers)
-[![GitHub forks](https://img.shields.io/github/forks/milancodess/universalDownloader?style=social)](https://github.com/milancodess/universalDownloader/network/members)
+A Node.js service that resolves download metadata and links for media hosted on popular platforms. This fork adds a lightweight, password-protected admin dashboard, SQLite-backed API-token management, and authenticated Socket.IO access while retaining the original downloader integrations.
 
-[![Join our Discord](https://img.shields.io/badge/Discord-Join%20Server-5865F2?logo=discord&logoColor=white)](https://discord.gg/qG9cCvEtA3)
+## Source and Attribution
 
-A universal media downloader API built with Node.js and Express.  
-Download media from LinkedIn,Threads, Reddit, Facebook, Instagram, TikTok, YouTube, Pinterest, Twitter, Douyin and more — all in one easy-to-use API.
+This repository is a fork of [milancodess/universalDownloader](https://github.com/milancodess/universalDownloader), created by [Milan Bhandari](https://github.com/milancodess).
 
----
+- Original repository: https://github.com/milancodess/universalDownloader
+- This fork: https://github.com/RahadyanRizqy/universalDownloader
 
-## Star History
-
-<a href="https://www.star-history.com/?repos=milancodess%2FuniversalDownloader&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=milancodess/universalDownloader&type=date&theme=dark&legend=top-left&sealed_token=OjeWJJohuJbxfX1G52tMU7CDI9ZowhfKPlR2sZhfZBKOlyIQg7CA05qrvUvVxiCrUW4j1i1qqoZYkgrUxRJ2GoXecx_UQE1xmF_ZZy5UfF6fMRKP3N0vyg" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=milancodess/universalDownloader&type=date&legend=top-left&sealed_token=OjeWJJohuJbxfX1G52tMU7CDI9ZowhfKPlR2sZhfZBKOlyIQg7CA05qrvUvVxiCrUW4j1i1qqoZYkgrUxRJ2GoXecx_UQE1xmF_ZZy5UfF6fMRKP3N0vyg" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=milancodess/universalDownloader&type=date&legend=top-left&sealed_token=OjeWJJohuJbxfX1G52tMU7CDI9ZowhfKPlR2sZhfZBKOlyIQg7CA05qrvUvVxiCrUW4j1i1qqoZYkgrUxRJ2GoXecx_UQE1xmF_ZZy5UfF6fMRKP3N0vyg" />
- </picture>
-</a>
-
----
+Please consult the upstream repository for original credits, licensing, and upstream changes. Fork-specific dashboard, token, SQLite, and Socket.IO authentication changes are maintained here.
 
 ## Features
 
-- Download media from popular platforms:
-  - Bluesky
-  - CapCut
-  - Dailymotion
-  - Douyin
-  - Facebook & Instagram ( meta )
-  - Kuaishou
-  - LinkedIn
-  - Pinterest
-  - Reddit
-  - Snapchat
-  - Soundcloud
-  - Spotify
-  - Terabox
-  - Threads
-  - TikTok
-  - Tumblr
-  - Twitter ( X )
-  - YouTube
-- Easy REST API endpoints
-- Built with JavaScript
-- **~~Swagger API documentation included~~**
-- Modular architecture: services, controllers, routes
+- Media download metadata for Bluesky, CapCut, Dailymotion, Douyin, Facebook, Instagram, Kuaishou, LinkedIn, Pinterest, Reddit, Snapchat, SoundCloud, Spotify, Terabox, Threads, TikTok, Tumblr, Twitter/X, and YouTube.
+- Authenticated REST API with bearer-token or `X-API-Token` support.
+- Socket.IO download requests authenticated during the connection handshake.
+- Password-only admin dashboard for creating and revoking API tokens.
+- SQLite persistence for token metadata and expiring admin sessions.
+- Plaintext tokens are shown once; only their SHA-256 hashes are stored.
 
----
+## Requirements
+
+- Node.js 18 or newer.
+- npm.
 
 ## Installation
 
 ```bash
-git clone https://github.com/milancodess/universalDownloader.git
+git clone https://github.com/RahadyanRizqy/universalDownloader.git
 cd universalDownloader
 npm install
 ```
 
----
+## Configuration
 
-## Usage
+Create your local environment file from the template:
 
-1. Start the server:
+```bash
+cp .env.example .env
+```
+
+On Windows PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Set at least these values before starting the service:
+
+```dotenv
+SECRET_KEY=generate-a-long-random-secret
+INITIAL_PASSWORD=set-a-strong-admin-password
+```
+
+Generate a suitable `SECRET_KEY` with:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+| Variable | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `HOST` | No | `127.0.0.1` | Listener host. |
+| `PORT` | No | `3000` | Listener port. |
+| `NODE_ENV` | No | `development` | Set to `production` to use secure admin cookies. |
+| `SECRET_KEY` | Yes | None | High-entropy private key used to sign admin sessions. |
+| `INITIAL_PASSWORD` | Yes | None | Password for the admin dashboard login. |
+| `DATABASE_PATH` | No | `./data/universaldownloader.db` | SQLite database location. |
+| `ADMIN_SESSION_TTL_HOURS` | No | `1` in `.env.example`; `12` when unset | Admin session lifetime; must be from 1 to 168 hours. |
+| `CORS_ORIGIN` | No | `*` | Allowed HTTP and Socket.IO origin. Restrict this in public deployments. |
+
+Never commit `.env` or the generated `data/` directory. Both are excluded by `.gitignore`.
+
+## Start and Admin Setup
+
+Start the server:
 
 ```bash
 npm start
 ```
 
-2. Access API at:
-   [http://localhost:3000/](http://localhost:3000/)
+Open [http://localhost:3000/admin](http://localhost:3000/admin), sign in with `INITIAL_PASSWORD`, then create an API token. The dashboard shows a newly generated token exactly once, so copy it before leaving the page.
 
-3. Example API request to download Instagram media:
+The root discovery endpoint is available at [http://localhost:3000/](http://localhost:3000/).
 
+## HTTP API
+
+All downloader endpoints require an active API token. Send either header:
+
+```http
+Authorization: Bearer <api-token>
 ```
-GET http://localhost:3000/api/meta/download?url=https://www.instagram.com/p/DLHQfPiyucu/
+
+```http
+X-API-Token: <api-token>
 ```
 
-Response:
+Example:
+
+```bash
+curl -H "Authorization: Bearer <api-token>" "http://localhost:3000/api/meta/download?url=https://www.instagram.com/p/example/"
+```
+
+Successful requests return a platform-specific `data` payload:
 
 ```json
 {
   "success": true,
   "data": {
-    // media download info here
+    "media": "platform-specific download information"
   }
 }
 ```
 
----
+Invalid, missing, or revoked tokens return HTTP 401:
 
-## API Endpoints
+```json
+{
+  "success": false,
+  "error": "A valid API token is required."
+}
+```
 
-| Endpoint                    | Description                       | Method |
-| --------------------------- | --------------------------------- | ------ |
-| `/api/bluesky/download`     | Download Bluesky media            | GET    |
-| `/api/capcut/download`      | Download CapCut media             | GET    |
-| `/api/dailymotion/download` | Download Dailymotion media        | GET    |
-| `/api/douyin/download`      | Download Douyin media             | GET    |
-| `/api/kuaishou/download`    | Download Kuaishou media           | GET    |
-| `/api/linkedin/download`    | Download LinkedIn media           | GET    |
-| `/api/meta/download`        | Download Facebook/Instagram media | GET    |
-| `/api/pinterest/download`   | Download Pinterest media          | GET    |
-| `/api/reddit/download`      | Download Reddit media             | GET    |
-| `/api/snapchat/download`    | Download Snapchat media           | GET    |
-| `/api/soundcloud/download`  | Download Soundcloud media         | GET    |
-| `/api/spotify/download`     | Download Spotify media            | GET    |
-| `/api/terabox/download`     | Download Terabox media            | GET    |
-| `/api/threads/download`     | Download Threads media            | GET    |
-| `/api/tiktok/download`      | Download TikTok media             | GET    |
-| `/api/tumblr/download`      | Download Tumblr media             | GET    |
-| `/api/twitter/download`     | Download Twitter media            | GET    |
-| `/api/youtube/download`     | Download YouTube media            | GET    |
+### Endpoints
 
-**~~See the full interactive API docs with Swagger at `/api-docs`.~~**
+| Endpoint | Description | Method |
+| --- | --- | --- |
+| `/api/bluesky/download` | Download Bluesky media | GET |
+| `/api/capcut/download` | Download CapCut media | GET |
+| `/api/dailymotion/download` | Download Dailymotion media | GET |
+| `/api/douyin/download` | Download Douyin media | GET |
+| `/api/kuaishou/download` | Download Kuaishou media | GET |
+| `/api/linkedin/download` | Download LinkedIn media | GET |
+| `/api/meta/download` | Download Facebook or Instagram media | GET |
+| `/api/pinterest/download` | Download Pinterest media | GET |
+| `/api/reddit/download` | Download Reddit media | GET |
+| `/api/snapchat/download` | Download Snapchat media | GET |
+| `/api/soundcloud/download` | Download SoundCloud media | GET |
+| `/api/spotify/download` | Download Spotify media | GET |
+| `/api/terabox/download` | Download Terabox media | GET |
+| `/api/threads/download` | Download Threads media | GET |
+| `/api/tiktok/download` | Download TikTok media | GET |
+| `/api/tumblr/download` | Download Tumblr media | GET |
+| `/api/twitter/download` | Download Twitter/X media | GET |
+| `/api/youtube/download` | Download YouTube media | GET |
 
----
+Every endpoint accepts the media URL in the `url` query parameter.
+
+## Socket.IO API
+
+Authenticate when connecting:
+
+```javascript
+const { io } = require("socket.io-client");
+
+const socket = io("http://localhost:3000", {
+  auth: { token: "<api-token>" },
+});
+```
+
+Submit a request and optionally receive an acknowledgement callback:
+
+```javascript
+socket.emit(
+  "download",
+  {
+    platform: "youtube",
+    url: "https://www.youtube.com/watch?v=example",
+  },
+  (response) => console.log(response)
+);
+```
+
+The server also sends one of these events to the requesting socket:
+
+- `download:result` - `{ success: true, data: ... }`
+- `download:error` - `{ success: false, error: "..." }`
+
+Supported Socket.IO platform values are the lower-case identifiers from the endpoint table, for example `youtube`, `tiktok`, `meta`, and `soundcloud`.
 
 ## Project Structure
 
-```
+```text
 .
-├── controllers/       # API route handlers
-├── routes/            # Express route definitions
-├── services/          # Business logic & downloader functions
-├── server.js          # Express app entry point
-└── package.json
+|-- controllers/     HTTP request handlers
+|-- routes/          Express route definitions
+|-- services/        Platform-specific downloader integrations
+|-- lib/             SQLite token store and admin-session support
+|-- views/           Lightweight server-rendered admin dashboard
+|-- .env.example     Configuration template
+|-- PRD.md           Product and migration requirements
+`-- index.js         HTTP and Socket.IO application entry point
 ```
 
----
+## Documentation
+
+- [PRD.md](./PRD.md) defines the product contract, authentication, Socket.IO behavior, SQLite persistence, and language-migration requirements.
+- [.env.example](./.env.example) lists all environment variables.
 
 ## Contributing
 
-Feel free to open issues or submit pull requests!
-If you want to add support for other platforms or improve error handling, you're welcome!
-
----
-
-## Author
-
-Milan Bhandari — [GitHub](https://github.com/milancodess)
+Contributions are welcome. Keep downloader integrations isolated per platform, preserve the API and Socket.IO contracts, and do not commit secrets, generated SQLite files, or plaintext tokens.

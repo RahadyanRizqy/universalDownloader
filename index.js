@@ -1,34 +1,115 @@
+require("dotenv").config();
+
 const express = require("express");
 const cors = require("cors");
 const morgan = require("morgan");
 const http = require("http");
 const { Server } = require("socket.io");
+const {
+  createApiToken,
+  databasePath,
+  isValidApiToken,
+  listApiTokens,
+  revokeApiToken,
+} = require("./lib/apiTokens");
+const {
+  SESSION_COOKIE,
+  configureAdminSessions,
+  isCorrectPassword,
+  parseCookies,
+  sessionCookieOptions,
+} = require("./lib/adminAuth");
+const { renderDashboard, renderLogin } = require("./views/dashboard");
 
 const app = express();
+const apiRouter = express.Router();
+const adminSessions = configureAdminSessions(databasePath);
 
-app.use(cors());
+app.use(cors({ origin: process.env.CORS_ORIGIN || "*" }));
 app.use(express.json());
+app.use(express.urlencoded({ extended: false }));
 app.set("json spaces", 2);
 app.use(morgan("dev"));
 
-app.use("/api/bluesky", require("./routes/bluesky"));
-app.use("/api/capcut", require("./routes/capcut"));
-app.use("/api/dailymotion", require("./routes/dailymotion"));
-app.use("/api/douyin", require("./routes/douyin"));
-app.use("/api/kuaishou", require("./routes/kuaishou"));
-app.use("/api/linkedin", require("./routes/linkedin"));
-app.use("/api/meta", require("./routes/facebookInsta"));
-app.use("/api/pinterest", require("./routes/pinterest"));
-app.use("/api/reddit", require("./routes/reddit"));
-app.use("/api/spotify", require("./routes/spotify"));
-app.use("/api/snapchat", require("./routes/snapchat"));
-app.use("/api/soundcloud", require("./routes/soundcloud"));
-app.use("/api/terabox", require("./routes/terabox"));
-app.use("/api/threads", require("./routes/threads"));
-app.use("/api/tiktok", require("./routes/tiktok"));
-app.use("/api/tumblr", require("./routes/tumblr"));
-app.use("/api/twitter", require("./routes/twitter"));
-app.use("/api/youtube", require("./routes/youtube"));
+function getBearerToken(authorization) {
+  if (typeof authorization !== "string") return null;
+  const [scheme, token] = authorization.split(" ");
+  return scheme && token && scheme.toLowerCase() === "bearer" ? token : null;
+}
+
+function requireApiToken(req, res, next) {
+  const token = getBearerToken(req.get("authorization")) || req.get("x-api-token");
+  if (!isValidApiToken(token)) {
+    return res.status(401).json({ success: false, error: "A valid API token is required." });
+  }
+  return next();
+}
+
+function isAdminRequest(req) {
+  const cookies = parseCookies(req.headers.cookie);
+  return adminSessions.isValidSession(cookies[SESSION_COOKIE]);
+}
+
+function requireAdmin(req, res, next) {
+  return isAdminRequest(req) ? next() : res.redirect("/admin/login");
+}
+
+app.get("/admin/login", (req, res) => {
+  return isAdminRequest(req) ? res.redirect("/admin") : res.type("html").send(renderLogin());
+});
+
+app.post("/admin/login", (req, res) => {
+  if (!isCorrectPassword(req.body.password)) {
+    return res.status(401).type("html").send(renderLogin("Incorrect password."));
+  }
+  res.cookie(SESSION_COOKIE, adminSessions.createSession(), sessionCookieOptions());
+  return res.redirect("/admin");
+});
+
+app.post("/admin/logout", requireAdmin, (req, res) => {
+  const cookies = parseCookies(req.headers.cookie);
+  adminSessions.destroySession(cookies[SESSION_COOKIE]);
+  res.clearCookie(SESSION_COOKIE, { path: "/" });
+  return res.redirect("/admin/login");
+});
+
+app.get("/admin", requireAdmin, (req, res) => {
+  return res.type("html").send(renderDashboard(listApiTokens()));
+});
+
+app.post("/admin/tokens", requireAdmin, (req, res) => {
+  try {
+    return res.type("html").send(renderDashboard(listApiTokens(), createApiToken(req.body.name)));
+  } catch (error) {
+    return res.status(400).type("html").send(renderDashboard(listApiTokens(), null, error.message));
+  }
+});
+
+app.post("/admin/tokens/:id/revoke", requireAdmin, (req, res) => {
+  revokeApiToken(req.params.id);
+  return res.redirect("/admin");
+});
+
+apiRouter.use(requireApiToken);
+apiRouter.use("/bluesky", require("./routes/bluesky"));
+apiRouter.use("/capcut", require("./routes/capcut"));
+apiRouter.use("/dailymotion", require("./routes/dailymotion"));
+apiRouter.use("/douyin", require("./routes/douyin"));
+apiRouter.use("/kuaishou", require("./routes/kuaishou"));
+apiRouter.use("/linkedin", require("./routes/linkedin"));
+apiRouter.use("/meta", require("./routes/facebookInsta"));
+apiRouter.use("/pinterest", require("./routes/pinterest"));
+apiRouter.use("/reddit", require("./routes/reddit"));
+apiRouter.use("/spotify", require("./routes/spotify"));
+apiRouter.use("/snapchat", require("./routes/snapchat"));
+apiRouter.use("/soundcloud", require("./routes/soundcloud"));
+apiRouter.use("/terabox", require("./routes/terabox"));
+apiRouter.use("/threads", require("./routes/threads"));
+apiRouter.use("/tiktok", require("./routes/tiktok"));
+apiRouter.use("/tumblr", require("./routes/tumblr"));
+apiRouter.use("/twitter", require("./routes/twitter"));
+apiRouter.use("/youtube", require("./routes/youtube"));
+app.use("/api", apiRouter);
 
 const endpoints = [
   "/api/bluesky",
@@ -57,6 +138,11 @@ app.get("/", (req, res) => {
     author: "Milan Bhandari",
     contact: "https://www.milanb.com.np/",
     message: "Universal Downloader API is running",
+    dashboard: "/admin",
+    authentication: {
+      http: "Use Authorization: Bearer <api-token> or X-API-Token: <api-token>.",
+      socket: "Connect with auth: { token: '<api-token>' }.",
+    },
     endpoints,
     socket: {
       event: "download",
@@ -84,7 +170,7 @@ app.use((err, req, res, next) => {
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
-    origin: "*",
+    origin: process.env.CORS_ORIGIN || "*",
     methods: ["GET", "POST"],
   },
 });
@@ -106,43 +192,52 @@ const serviceHandlers = {
   threads: require("./services/threadsService"),
   tiktok: require("./services/tiktokService").fetchTikTokData,
   tumblr: require("./services/tumblrService").fetchTumblrData,
-  twitter: require("./services/twitterService"),
+  twitter: require("./services/twitterService").twitterDownloader,
   youtube: require("./services/youtubeService").fetchYouTubeData,
 };
 
-io.on("connection", (socket) => {
-  console.log("🔌 Socket connected:", socket.id);
+io.use((socket, next) => {
+  const token = socket.handshake.auth && socket.handshake.auth.token;
+  if (!isValidApiToken(token)) {
+    return next(new Error("A valid API token is required."));
+  }
+  return next();
+});
 
-  socket.on("download", async ({ platform, url }, callback) => {
+io.on("connection", (socket) => {
+  console.log("Socket connected:", socket.id);
+
+  socket.on("download", async (payload = {}, callback) => {
     try {
+      const { platform, url } = payload;
       if (!platform || !url) {
         const error = { success: false, error: "Missing 'platform' or 'url'" };
-        if (callback) callback(error);
+        if (typeof callback === "function") callback(error);
         socket.emit("download:error", error);
         return;
       }
 
-      const handler = serviceHandlers[platform.toLowerCase()];
+      const handler = serviceHandlers[String(platform).toLowerCase()];
       if (!handler) {
         const error = { success: false, error: `Unsupported platform: ${platform}` };
-        if (callback) callback(error);
+        if (typeof callback === "function") callback(error);
         socket.emit("download:error", error);
         return;
       }
 
       const data = await handler(url);
       const result = { success: true, data };
-      if (callback) callback(result);
+      if (typeof callback === "function") callback(result);
       socket.emit("download:result", result);
     } catch (error) {
       const result = { success: false, error: error.message };
-      if (callback) callback(result);
+      if (typeof callback === "function") callback(result);
       socket.emit("download:error", result);
     }
   });
 
   socket.on("disconnect", () => {
-    console.log("🔌 Socket disconnected:", socket.id);
+    console.log("Socket disconnected:", socket.id);
   });
 });
 
