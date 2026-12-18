@@ -79,7 +79,9 @@ app.get("/admin", requireAdmin, (req, res) => {
 
 app.post("/admin/tokens", requireAdmin, (req, res) => {
   try {
-    return res.type("html").send(renderDashboard(listApiTokens(), createApiToken(req.body.name)));
+    const newToken = createApiToken(req.body.name);
+    const tokenName = typeof req.body.name === "string" ? req.body.name.trim() : "";
+    return res.type("html").send(renderDashboard(listApiTokens(), newToken, null, tokenName));
   } catch (error) {
     return res.status(400).type("html").send(renderDashboard(listApiTokens(), null, error.message));
   }
